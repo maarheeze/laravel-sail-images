@@ -1,0 +1,97 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/maarheeze/laravel-sail
+
+jobs:
+  sail:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "version=$(gh api repos/laravel/sail/releases/latest --jq .tag_name)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: sail
+    strategy:
+      matrix:
+        php: ['8.4', '8.5']
+        platform:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.platform.runner }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: laravel/sail
+          ref: ${{ needs.sail.outputs.version }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: runtimes/${{ matrix.php }}
+          platforms: linux/${{ matrix.platform.arch }}
+          build-args: WWWGROUP=1000
+          labels: org.opencontainers.image.source=https://github.com/maarheeze/laravel-sail-images
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+
+      - run: |
+          mkdir -p "${{ runner.temp }}/digests"
+          digest="${{ steps.build.outputs.digest }}"
+          touch "${{ runner.temp }}/digests/${digest#sha256:}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digests-${{ matrix.php }}-${{ matrix.platform.arch }}
+          path: ${{ runner.temp }}/digests/*
+          retention-days: 1
+
+  merge:
+    needs: [sail, build]
+    strategy:
+      matrix:
+        php: ['8.4', '8.5']
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-${{ matrix.php }}-*
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - working-directory: ${{ runner.temp }}/digests
+        run: |
+          docker buildx imagetools create \
+            --tag "$IMAGE:${{ matrix.php }}" \
+            --tag "$IMAGE:${{ matrix.php }}-sail-${{ needs.sail.outputs.version }}" \
+            $(printf "$IMAGE@sha256:%s " *)
