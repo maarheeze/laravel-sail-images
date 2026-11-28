@@ -23,12 +23,14 @@ Replace the `build` block of the `laravel.test` service in `compose.yml` with th
 services:
     laravel.test:
         image: ghcr.io/maarheeze/laravel-sail:8.5
+        environment:
+            WWWUSER: '${WWWUSER:-1000}'
 ```
 
 On a fresh checkout, install the Composer dependencies with:
 
 ```bash
-WWWUSER=$(id -u) docker compose run --rm --no-deps laravel.test composer install
+docker compose run --rm --no-deps laravel.test composer install
 ```
 
 After that, `vendor/bin/sail` works as usual.
