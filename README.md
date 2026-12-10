@@ -10,8 +10,10 @@ every push to `main`.
 
 | PHP | Image                                |
 |-----|--------------------------------------|
+| 8.3 | `ghcr.io/maarheeze/laravel-sail:8.3` |
 | 8.4 | `ghcr.io/maarheeze/laravel-sail:8.4` |
 | 8.5 | `ghcr.io/maarheeze/laravel-sail:8.5` |
+| 8.6 | `ghcr.io/maarheeze/laravel-sail:8.6` |
 
 Each image is also tagged with the Sail version it was built from, e.g. `8.5-sail-v1.71.0`.
 
